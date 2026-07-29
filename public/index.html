@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบจัดการสต็อกวัตถุดิบ (MVP)</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- JsBarcode สำหรับสร้างแท่งบาร์โค้ด -->
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, sans-serif; }
+    .tab-active { 
+      background-color: #38bdf8 !important; 
+      color: #0369a1 !important; 
+      font-weight: 600; 
+      border-color: #0284c7 !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+<div class="max-w-5xl mx-auto p-4">
+
+  <header class="flex items-center justify-between mb-4">
+    <div>
+      <h1 class="text-xl font-bold text-teal-800">📦 ระบบจัดการสต็อกวัตถุดิบ</h1>
+      <p class="text-xs text-slate-500">MVP · Node.js + SQLite</p>
+    </div>
+    <a href="/api/export" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded-lg">⬇ Export Excel</a>
+  </header>
+
+  <nav class="flex flex-wrap gap-2 mb-4">
+    <button data-tab="dash"   class="tab px-4 py-2 rounded-lg text-sm bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 transition-colors">แดชบอร์ด</button>
+    <button data-tab="in"     class="tab px-4 py-2 rounded-lg text-sm bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 transition-colors">รับเข้า</button>
+    <button data-tab="out"    class="tab px-4 py-2 rounded-lg text-sm bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 transition-colors">เบิกออก</button>
+    <button data-tab="hist"   class="tab px-4 py-2 rounded-lg text-sm bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 transition-colors">ประวัติ</button>
+    <button data-tab="setup"  class="tab px-4 py-2 rounded-lg text-sm bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 transition-colors">ตั้งค่าระบบ</button>
+  </nav>
+
+  <!-- DASHBOARD -->
+  <section id="dash" class="page">
+    <h2 class="font-semibold mb-2">ยอดคงเหลือ</h2>
+    <div class="bg-white rounded-lg border overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 text-left text-slate-500">
+          <tr>
+            <th class="p-2">Material</th>
+            <th class="p-2">สเปค</th>
+            <th class="p-2 text-right">คงเหลือ</th>
+            <th class="p-2">หน่วย</th>
+            <th class="p-2 text-right">จุดสั่งซื้อ</th>
+            <th class="p-2">สถานะ</th>
+            <th class="p-2 text-center">บาร์โค้ด</th>
+          </tr>
+        </thead>
+        <tbody id="balBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- RECEIVE -->
+  <section id="in" class="page hidden">
+    <h2 class="font-semibold mb-2">รับวัตถุดิบเข้า</h2>
+    <div class="bg-white rounded-lg border p-4 grid gap-3 max-w-md">
+      <label class="text-sm">Material
+        <select id="inMat" class="w-full border rounded p-2 mt-1"></select></label>
+      <label class="text-sm">Supplier
+        <select id="inSup" class="w-full border rounded p-2 mt-1"></select></label>
+      <label class="text-sm">น้ำหนัก (kg)
+        <input id="inWeight" type="number" step="0.01" class="w-full border rounded p-2 mt-1"></label>
+      <label class="text-sm">วันที่รับ
+        <input id="inDate" type="date" class="w-full border rounded p-2 mt-1"></label>
+      <button id="inBtn" class="bg-teal-700 hover:bg-teal-800 text-white rounded p-2">บันทึกรับเข้า</button>
+    </div>
+    <div id="labelBox" class="hidden mt-4 bg-teal-50 border border-teal-200 rounded-lg p-4 max-w-md">
+      <p class="text-sm text-slate-600">บันทึกสำเร็จ · รหัสล็อตที่ได้:</p>
+      <p id="lotText" class="font-mono font-bold text-lg text-teal-800 my-1"></p>
+      <p class="text-xs text-slate-500">เขียนรหัสนี้ติดที่ถุง/กล่องวัตถุดิบ เพื่ออ้างอิงตอนเบิกออก</p>
+    </div>
+  </section>
+
+  <!-- ISSUE -->
+  <section id="out" class="page hidden">
+    <h2 class="font-semibold mb-2">เบิกวัตถุดิบออก</h2>
+    <div class="bg-white rounded-lg border p-4 max-w-md grid gap-3">
+      <label class="text-sm">เลือกล็อตที่จะเบิก (เรียงเก่า→ใหม่ ตาม FIFO)
+        <select id="lotSelect" class="w-full border rounded p-2 mt-1"></select></label>
+      <div id="lotInfo" class="hidden text-sm bg-teal-50 border border-teal-200 rounded p-3"></div>
+      <label class="text-sm">น้ำหนักที่เบิก (kg)
+        <input id="outWeight" type="number" step="0.01" class="w-full border rounded p-2 mt-1"></label>
+      <button id="outBtn" class="bg-rose-600 hover:bg-rose-700 text-white rounded p-2">บันทึกเบิกออก</button>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="hist" class="page hidden">
+    <h2 class="font-semibold mb-2">ประวัติรายการ (ล่าสุด 200)</h2>
+    <div class="bg-white rounded-lg border overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 text-left text-slate-500">
+          <tr>
+            <th class="p-2">วันที่</th>
+            <th class="p-2">ล็อต</th>
+            <th class="p-2">Material</th>
+            <th class="p-2">Supplier</th>
+            <th class="p-2">ทิศทาง</th>
+            <th class="p-2 text-right">น้ำหนัก</th>
+          </tr>
+        </thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup" class="page hidden grid md:grid-cols-2 gap-4">
+    <div class="grid gap-4">
+      <!-- เพิ่มวัตถุดิบด้วยฟอร์ม -->
+      <div class="bg-white rounded-lg border p-4">
+        <h2 class="font-semibold mb-2">เพิ่ม Material (ทีละรายการ)</h2>
+        <div class="grid gap-2">
+          <input id="mName" class="border rounded p-2" placeholder="ชื่อ material">
+          <input id="mSpec" class="border rounded p-2" placeholder="สเปค">
+
+          <!-- ส่วนเลือกหน่วยนับวัตถุดิบ -->
+          <div class="flex flex-col gap-1">
+            <span class="text-xs text-slate-500 font-medium pl-1">หน่วยนับวัตถุดิบ</span>
+            <div class="flex gap-2">
+              <button type="button" id="btnKg" onclick="setUnit('kg')" class="flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-sky-100 border-sky-500 text-sky-800 font-semibold select-none transition-all">
+                ⚖️ kg
+              </button>
+              <button type="button" id="btnPcs" onclick="setUnit('ชิ้น')" class="flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-white border-slate-200 text-slate-600 font-medium select-none transition-all">
+                📦 ชิ้น
+              </button>
+            </div>
+            <input type="hidden" id="mUnitHidden" value="kg">
+          </div>
+
+          <input id="mReorder" type="number" class="border rounded p-2" placeholder="จุดสั่งซื้อ">
+          <button id="mBtn" class="bg-teal-700 text-white rounded p-2">เพิ่มวัตถุดิบ</button>
+        </div>
+      </div>
+      
+      <!-- เพิ่มวัตถุดิบผ่าน Excel -->
+      <div class="bg-white rounded-lg border p-4 border-dashed border-teal-500 bg-teal-50/50">
+        <h2 class="font-semibold text-teal-900 mb-1">📁 นำเข้าวัตถุดิบผ่าน Excel</h2>
+        <p class="text-xs text-slate-500 mb-3">รองรับไฟล์บริษัท (คอลัมน์ C = วันที่, D = จำนวน Q'TY, E = Code วัตถุดิบ)</p>
+        <div class="flex flex-col gap-2">
+          <input id="excelFile" type="file" accept=".xlsx, .xls" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-teal-100 file:text-teal-700 hover:file:bg-teal-200">
+          <button id="importBtn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg p-2 text-sm">เริ่มนำเข้าไฟล์ Excel</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg border p-4">
+        <h2 class="font-semibold mb-2">รายชื่อวัตถุดิบทั้งหมด</h2>
+        <ul id="mList" class="mt-3 text-sm text-slate-600 list-disc pl-5 max-h-48 overflow-y-auto"></ul>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg border p-4">
+      <h2 class="font-semibold mb-2">เพิ่ม Supplier</h2>
+      <div class="flex gap-2">
+        <input id="sName" class="border rounded p-2 flex-1" placeholder="ชื่อซัพพลายเออร์">
+        <button id="sBtn" class="bg-teal-700 text-white rounded p-2">เพิ่ม</button>
+      </div>
+      <ul id="sList" class="mt-3 text-sm text-slate-600 list-disc pl-5"></ul>
+    </div>
+  </section>
+
+</div>
+
+<!-- ป๊อปอัพแสดงบาร์โค้ด -->
+<div id="barcodeModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center;">
+  <div style="background:white; padding:24px; border-radius:12px; text-align:center; max-width:420px; width:90%;">
+    <h3 id="barcodeTitle" style="word-break:break-all; font-size:15px; font-weight:600; color:#1e293b; margin-bottom:12px;"></h3>
+    <div style="display:flex; justify-content:center; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+      <svg id="barcodeCanvas"></svg>
+    </div>
+    <div style="margin-top:16px; display:flex; gap:10px; justify-content:center;">
+      <button onclick="window.print()" style="padding:8px 16px; background:#0284c7; color:white; font-weight:500; border:none; border-radius:6px; cursor:pointer;">🖨️ พิมพ์บาร์โค้ด</button>
+      <button onclick="document.getElementById('barcodeModal').style.display='none'" style="padding:8px 16px; background:#64748b; color:white; font-weight:500; border:none; border-radius:6px; cursor:pointer;">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = (u,o) => fetch(u,o).then(r => r.json());
+
+// ---- tabs ----
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('tab-active'));
+  $('#'+b.dataset.tab).classList.remove('hidden');
+  b.classList.add('tab-active');
+  if (b.dataset.tab==='dash') loadBalance();
+  if (b.dataset.tab==='out')  loadLots();
+  if (b.dataset.tab==='hist') loadHistory();
+  if (b.dataset.tab==='setup') loadSetup();
+});
+
+// ---- สลับหน่วยนับ ----
+function setUnit(unit) {
+  $('#mUnitHidden').value = unit;
+  const btnKg = $('#btnKg');
+  const btnPcs = $('#btnPcs');
+  
+  if (unit === 'kg') {
+    btnKg.className = "flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-sky-100 border-sky-500 text-sky-800 font-semibold select-none transition-all";
+    btnPcs.className = "flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-white border-slate-200 text-slate-600 font-medium select-none transition-all";
+  } else {
+    btnKg.className = "flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-white border-slate-200 text-slate-600 font-medium select-none transition-all";
+    btnPcs.className = "flex-1 border rounded-lg p-2 flex items-center justify-center gap-2 bg-sky-100 border-sky-500 text-sky-800 font-semibold select-none transition-all";
+  }
+}
+
+// ---- แสดงป๊อปอัพบาร์โค้ด ----
+function showBarcode(code) {
+  document.getElementById('barcodeTitle').innerText = code;
+  JsBarcode("#barcodeCanvas", code, {
+    format: "CODE128",
+    lineColor: "#0f172a",
+    width: 1.8,
+    height: 65,
+    displayValue: true,
+    fontSize: 13
+  });
+  document.getElementById('barcodeModal').style.display = 'flex';
+}
+
+// ---- dashboard ----
+async function loadBalance(){
+  const rows = await api('/api/balance');
+  $('#balBody').innerHTML = rows.map(r => `
+    <tr class="border-t ${r.low?'bg-rose-50':''}">
+      <td class="p-2 font-medium">${r.name}</td>
+      <td class="p-2 text-slate-500">${r.spec||''}</td>
+      <td class="p-2 text-right font-semibold">${Number(r.balance).toLocaleString()}</td>
+      <td class="p-2 text-slate-600">${r.unit}</td>
+      <td class="p-2 text-right text-slate-400">${r.reorder_point||'-'}</td>
+      <td class="p-2">${r.low?'<span class="text-rose-600 font-semibold">⚠ ใกล้หมด</span>':'<span class="text-emerald-600">ปกติ</span>'}</td>
+      <td class="p-2 text-center">
+        <button onclick="showBarcode('${r.name.replace(/'/g, "\\'")}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs px-2 py-1 rounded transition-colors">
+          🏷️ บาร์โค้ด
+        </button>
+      </td>
+    </tr>`).join('') || '<tr><td class="p-3 text-slate-400" colspan="7">ยังไม่มีข้อมูล</td></tr>';
+}
+
+// ---- fill dropdowns (material/supplier) ----
+async function fillSelectors(){
+  const [mats,sups] = await Promise.all([api('/api/materials'),api('/api/suppliers')]);
+  $('#inMat').innerHTML = mats.map(m=>`<option value="${m.id}">${m.name} (${m.spec||''})</option>`).join('');
+  $('#inSup').innerHTML = '<option value="">— ระบุเอง/ไม่ระบุ —</option>' +
+    sups.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
+}
+
+// ---- receive ----
+$('#inDate').value = new Date().toISOString().slice(0,10);
+$('#inBtn').onclick = async () => {
+  const body = { material_id:$('#inMat').value, supplier_id:$('#inSup').value||null,
+    weight:$('#inWeight').value, txn_date:$('#inDate').value };
+  if(!body.weight){ alert('กรอกน้ำหนัก'); return; }
+  const res = await api('/api/receive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(res.error){ alert(res.error); return; }
+  $('#lotText').textContent = res.lot_code;
+  $('#labelBox').classList.remove('hidden');
+  $('#inWeight').value='';
+};
+
+// ---- issue: เลือกล็อตจากรายการ ----
+let lotCache = {};
+async function loadLots(){
+  const lots = await api('/api/lots');
+  lotCache = {};
+  if(!lots.length){
+    $('#lotSelect').innerHTML = '<option value="">— ยังไม่มีล็อตคงเหลือ —</option>';
+    $('#lotInfo').classList.add('hidden');
+    return;
+  }
+  $('#lotSelect').innerHTML = lots.map(l=>{
+    lotCache[l.lot_code]=l;
+    return `<option value="${l.lot_code}">${l.lot_code} — ${l.material_name} (เหลือ ${l.remaining} ${l.unit})</option>`;
+  }).join('');
+  showLotInfo();
+}
+function showLotInfo(){
+  const l = lotCache[$('#lotSelect').value];
+  if(!l){ $('#lotInfo').classList.add('hidden'); return; }
+  $('#lotInfo').classList.remove('hidden');
+  $('#lotInfo').innerHTML = `<b>${l.material_name}</b> · ซัพ: ${l.supplier_name||'-'}<br>
+    รับเมื่อ ${l.received} · <b>คงเหลือ ${l.remaining} ${l.unit}</b>`;
+}
+$('#lotSelect').onchange = showLotInfo;
+$('#outBtn').onclick = async () => {
+  const body = { lot_code:$('#lotSelect').value, weight:$('#outWeight').value };
+  if(!body.lot_code){ alert('เลือกล็อตก่อน'); return; }
+  if(!body.weight){ alert('กรอกน้ำหนักที่เบิก'); return; }
+  const r = await api('/api/issue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.error){ alert(r.error); return; }
+  alert('เบิกสำเร็จ · คงเหลือ '+r.remaining);
+  $('#outWeight').value='';
+  loadLots();
+};
+
+// ---- history ----
+async function loadHistory(){
+  const rows = await api('/api/transactions');
+  $('#histBody').innerHTML = rows.map(r=>`
+    <tr class="border-t">
+      <td class="p-2">${r.txn_date}</td>
+      <td class="p-2 font-mono text-xs">${r.lot_code}</td>
+      <td class="p-2">${r.material_name}</td>
+      <td class="p-2 text-slate-500">${r.supplier_name||'-'}</td>
+      <td class="p-2">${r.direction==='IN'?'<span class="text-emerald-600">รับเข้า</span>':'<span class="text-rose-600">เบิกออก</span>'}</td>
+      <td class="p-2 text-right">${r.weight} ${r.unit}</td>
+    </tr>`).join('') || '<tr><td class="p-3 text-slate-400" colspan="6">ยังไม่มีรายการ</td></tr>';
+}
+
+// ---- setup ----
+async function loadSetup(){
+  const [mats,sups] = await Promise.all([api('/api/materials'),api('/api/suppliers')]);
+  $('#mList').innerHTML = mats.map(m=>`<li>${m.name} <span class="text-slate-400">(${m.spec||''}, จุดสั่ง ${m.reorder_point} ${m.unit})</span></li>`).join('');
+  $('#sList').innerHTML = sups.map(s=>`<li>${s.name}</li>`).join('');
+}
+$('#mBtn').onclick = async () => {
+  const selectedUnit = $('#mUnitHidden').value;
+
+  const body = {
+    name: $('#mName').value,
+    spec: $('#mSpec').value,
+    unit: selectedUnit,
+    reorder_point: $('#mReorder').value
+  };
+
+  if(!body.name){ alert('กรอกชื่อ'); return; }
+  
+  await api('/api/materials', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+
+  $('#mName').value = '';
+  $('#mSpec').value = '';
+  $('#mReorder').value = '';
+  setUnit('kg');
+
+  loadSetup(); 
+  fillSelectors();
+};
+$('#sBtn').onclick = async () => {
+  const name=$('#sName').value.trim();
+  if(!name){alert('กรอกชื่อ');return;}
+  const r=await api('/api/suppliers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  if(r.error){alert(r.error);return;}
+  $('#sName').value=''; loadSetup(); fillSelectors();
+};
+
+// ---- ฟังก์ชันอัปโหลดและนำเข้าไฟล์ Excel ----
+$('#importBtn').onclick = async () => {
+  const fileInput = $('#excelFile');
+  if (!fileInput.files.length) {
+    alert('กรุณาเลือกไฟล์ Excel ก่อนครับ');
+    return;
+  }
+  
+  const formData = new FormData();
+  formData.append('excel', fileInput.files[0]);
+  
+  $('#importBtn').disabled = true;
+  $('#importBtn').textContent = 'กำลังนำเข้าข้อมูล...';
+  
+  try {
+    const res = await fetch('/api/materials/import', {
+      method: 'POST',
+      body: formData
+    });
+    const result = await res.json();
+    
+    if (result.error) {
+      alert('เกิดข้อผิดพลาด: ' + result.error);
+    } else {
+      alert(`นำเข้าไฟล์เรียบร้อย!\n- เพิ่มวัตถุดิบใหม่: ${result.inserted} รายการ\n- บันทึกรับเข้าสต็อกสำเร็จ: ${result.receiveCount} ล็อต`);
+      fileInput.value = ''; 
+      loadSetup();
+      fillSelectors();
+    }
+  } catch (err) {
+    alert('ระบบเครือข่ายขัดข้อง ไม่สามารถอัปโหลดไฟล์ได้');
+  } finally {
+    $('#importBtn').disabled = false;
+    $('#importBtn').textContent = 'เริ่มนำเข้าไฟล์ Excel';
+  }
+};
+
+// ---- init ----
+document.querySelector('.tab').click();
+fillSelectors();
+</script>
+</body>
+</html>
